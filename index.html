@@ -1,0 +1,1698 @@
+<!DOCTYPE html>
+<html lang="nl" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Toepen — Live Multiplayer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at 50% 20%, #10382a 0%, #092018 55%, #05110d 100%);
+      color: #f8fafc;
+      min-height: 100dvh;
+      overflow-x: hidden;
+      user-select: none;
+    }
+    /* Subtiele vilt-textuur */
+    .felt-bg {
+      background-image:
+        radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 0),
+        radial-gradient(circle at 50% 35%, rgba(16, 185, 129, 0.12), transparent 65%);
+      background-size: 20px 20px, 100% 100%;
+    }
+    /* Speelkaart styling */
+    .playing-card {
+      background: linear-gradient(160deg, #ffffff 0%, #f1f5f9 100%);
+      border-radius: 12px;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255,255,255,0.9);
+      transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.18s ease, opacity 0.18s ease;
+    }
+    .playing-card.playable:hover,
+    .playing-card.playable:active {
+      transform: translateY(-10px) scale(1.03);
+      box-shadow: 0 14px 28px rgba(0, 0, 0, 0.55), 0 0 0 2px #34d399;
+    }
+    .playing-card.disabled-card {
+      opacity: 0.42;
+      filter: grayscale(35%);
+      cursor: not-allowed;
+    }
+    .card-back {
+      background: repeating-linear-gradient(
+        45deg,
+        #1e3a8a,
+        #1e3a8a 6px,
+        #1d4ed8 6px,
+        #1d4ed8 12px
+      );
+      border: 2px solid #e2e8f0;
+      border-radius: 10px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.4);
+    }
+    @keyframes popIn {
+      0% { transform: scale(0.82) translateY(10px); opacity: 0; }
+      100% { transform: scale(1) translateY(0); opacity: 1; }
+    }
+    .animate-pop {
+      animation: popIn 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.1) forwards;
+    }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55); }
+      50% { box-shadow: 0 0 0 8px rgba(245, 158, 11, 0); }
+    }
+    .pulse-amber {
+      animation: pulseGlow 1.8s infinite;
+    }
+  </style>
+</head>
+<body class="felt-bg flex flex-col">
+
+  <!-- Toast Meldingen -->
+  <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 w-[92%] max-w-sm pointer-events-none"></div>
+
+  <!-- Hoofdcontainer -->
+  <div id="app" class="flex-1 flex flex-col w-full max-w-lg mx-auto min-h-[100dvh] relative">
+    <!-- Wordt dynamisch gerenderd door JS -->
+    <div class="flex-1 flex flex-col items-center justify-center p-6 text-center">
+      <div class="w-12 h-12 rounded-full border-4 border-emerald-400/30 border-t-emerald-400 animate-spin mb-4"></div>
+      <p class="text-emerald-200/80 text-sm font-medium">Verbinding maken met de speeltafel...</p>
+    </div>
+  </div>
+
+  <!-- Spelregels Modal -->
+  <div id="rules-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="bg-slate-900 border border-emerald-500/30 rounded-2xl max-w-md w-full max-h-[85dvh] flex flex-col shadow-2xl overflow-hidden animate-pop">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-slate-800 bg-slate-950/60">
+        <h2 class="text-lg font-extrabold text-emerald-400 flex items-center gap-2">
+          <span>🃏</span> Toepen — Huisregels
+        </h2>
+        <button id="close-rules-btn" class="w-9 h-9 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-300 font-bold">✕</button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-3.5 text-sm text-slate-300 leading-relaxed">
+        <div>
+          <h3 class="font-bold text-white mb-1">1. Kaartvolgorde (1 stok van 32)</h3>
+          <p>Van hoog naar laag: <span class="font-bold text-emerald-300">10 &gt; 9 &gt; 8 &gt; 7 &gt; A &gt; H &gt; V &gt; B</span>. Kleur bekennen is verplicht. Wie de 4e (laatste) slag wint, wint de ronde en wordt deler; de speler ernaast begint.</p>
+        </div>
+        <div>
+          <h3 class="font-bold text-white mb-1">2. Vuile Was (Bluffen &amp; Nakijken)</h3>
+          <p>Echte vuile was = exact <span class="font-bold text-amber-300">3 plaatjes (A, H, V, B) + één 7</span>. Mag alleen in je 1e beurt (slag 1) als er ≥4 kaarten op de stapel liggen. Je mag bluffen! Andere spelers mogen <b>Geloven</b> of <b>Nakijken</b>:</p>
+          <ul class="list-disc pl-5 mt-1 space-y-1 text-xs text-slate-400">
+            <li><b>Wel vuile was:</b> Controleur krijgt +1 strafpunt; roeper pakt 4 nieuwe kaarten (en mag evt. opnieuw roepen).</li>
+            <li><b>Bluf:</b> Roeper krijgt +1 strafpunt en moet zijn huidige kaarten houden.</li>
+          </ul>
+        </div>
+        <div>
+          <h3 class="font-bold text-white mb-1">3. Kloppen &amp; Passen</h3>
+          <p>Alleen als je aan de beurt bent. Je mag niet 2× achter elkaar kloppen zonder dat iemand anders tussendoor klopt. Je mag <b>nooit</b> kloppen als je eigen score + nieuwe inzet &gt; 10 is. Passen kost de <b>oude inzet</b>. Komt een ander door jouw klop boven de 10 uit? Dan is die speler <b>verplicht om mee te gaan</b>.</p>
+        </div>
+        <div>
+          <h3 class="font-bold text-white mb-1">4. Armoede (op 9 punten)</h3>
+          <p>Staat iemand op 9 punten? Dan start de inzet op <b>2 punten</b>. Spelers die niet op 9 staan mogen niet meespelen voor +1 strafpunt. Speelt niemand anders mee, dan is de ronde direct klaar en schuift de deler door.</p>
+        </div>
+        <div>
+          <h3 class="font-bold text-white mb-1">5. Boer-bonus &amp; Afvallen</h3>
+          <p>Win je de 4e slag met een <span class="font-bold text-emerald-300">Boer (B)</span>? Dan krijg je <b>-1 punt</b> (negatieve scores mogen!). Verliezers krijgen de inzet erbij. Bij <b>10 of meer punten</b> lig je eruit.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scorebord & Logboek Modal -->
+  <div id="scoreboard-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="bg-slate-900 border border-emerald-500/30 rounded-2xl max-w-md w-full max-h-[85dvh] flex flex-col shadow-2xl overflow-hidden animate-pop">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-slate-800 bg-slate-950/60">
+        <h2 class="text-lg font-extrabold text-emerald-400">🏆 Scorebord &amp; Logboek</h2>
+        <button id="close-scoreboard-btn" class="w-9 h-9 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-300 font-bold">✕</button>
+      </div>
+      <div id="scoreboard-content" class="p-5 overflow-y-auto space-y-4"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, getDoc, setDoc, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // =========================================================================
+    // 1. FIREBASE INITIALISATIE & GLOBALE CONFIG
+    // =========================================================================
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'toepen-multiplayer-v1';
+    const firebaseConfig = typeof __firebase_config !== 'undefined'
+      ? JSON.parse(__firebase_config)
+      : { apiKey: "demo", authDomain: "demo.firebaseapp.com", projectId: "demo" };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    // Strikt pad volgens Firestore-regels: /artifacts/{appId}/public/data/toepen_rooms/{code}
+    const getRoomRef = (code) => doc(db, 'artifacts', appId, 'public', 'data', 'toepen_rooms', code.toUpperCase());
+
+    // =========================================================================
+    // 2. SPELCONSTANTEN & HULPFUNCTIES
+    // =========================================================================
+    const SUITS = ['♠', '♥', '♦', '♣'];
+    const RANKS = ['10', '9', '8', '7', 'A', 'H', 'V', 'B'];
+    const RANK_VALUE = { '10': 8, '9': 7, '8': 6, '7': 5, 'A': 4, 'H': 3, 'V': 2, 'B': 1 };
+    const FACE_RANKS = ['A', 'H', 'V', 'B'];
+
+    const BOT_NAMES = ['Bram (Bot)', 'Sanne (Bot)', 'Daan (Bot)', 'Lotte (Bot)', 'Ties (Bot)'];
+
+    // Applicatie-state (in-memory + URL hash voor eenvoudig herstel bij verversen)
+    let authUser = null;
+    let myId = null;
+    let myName = '';
+    let currentRoomCode = null;
+    let roomState = null;
+    let unsubscribeRoom = null;
+    let soundEnabled = true;
+    let botTimer = null;
+    let autoAdvanceTimer = null;
+    let isSubmitting = false;
+
+    // =========================================================================
+    // 3. WEB AUDIO API (KLOP-KLOP & KAART-GELUID)
+    // =========================================================================
+    let audioCtx = null;
+    function ensureAudio() {
+      if (!soundEnabled) return null;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        return audioCtx;
+      } catch (e) { return null; }
+    }
+
+    function playKnockSound() {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      [0, 0.16].forEach((offset) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(160, ctx.currentTime + offset);
+        osc.frequency.exponentialRampToValueAtTime(55, ctx.currentTime + offset + 0.09);
+        gain.gain.setValueAtTime(0.45, ctx.currentTime + offset);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + 0.11);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + offset);
+        osc.stop(ctx.currentTime + offset + 0.12);
+      });
+    }
+
+    function playCardSound() {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(320, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(110, ctx.currentTime + 0.06);
+      gain.gain.setValueAtTime(0.18, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.07);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.08);
+    }
+
+    // =========================================================================
+    // 4. UI HULPFUNCTIES (TOAST, CLIPBOARD, HASH)
+    // =========================================================================
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const colors = {
+        info: 'bg-slate-800/95 border-emerald-500/40 text-white',
+        success: 'bg-emerald-900/95 border-emerald-400 text-emerald-50',
+        warn: 'bg-amber-900/95 border-amber-400 text-amber-50',
+        error: 'bg-rose-900/95 border-rose-400 text-rose-50'
+      };
+      el.className = `px-4 py-3 rounded-xl border text-sm font-semibold shadow-xl text-center animate-pop ${colors[type] || colors.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.25s ease';
+        setTimeout(() => el.remove(), 250);
+      }, 2800);
+    }
+
+    function copyText(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast(`Kamer-code ${text} gekopieerd!`, 'success');
+      } catch (e) {
+        showToast(`Code: ${text}`, 'info');
+      }
+      ta.remove();
+    }
+
+    function saveSessionToHash(code, name) {
+      try {
+        const params = new URLSearchParams();
+        if (code) params.set('room', code);
+        if (name) params.set('name', name);
+        window.location.hash = params.toString();
+      } catch (e) {}
+    }
+
+    function readSessionFromHash() {
+      try {
+        const hash = window.location.hash.replace(/^#/, '');
+        const params = new URLSearchParams(hash);
+        return {
+          room: params.get('room') ? params.get('room').toUpperCase() : '',
+          name: params.get('name') || ''
+        };
+      } catch (e) {
+        return { room: '', name: '' };
+      }
+    }
+
+    // =========================================================================
+    // 5. SPEL-LOGICA FUNCTIES (PUUR)
+    // =========================================================================
+    function createShuffledDeck() {
+      const deck = [];
+      for (const suit of SUITS) {
+        for (const rank of RANKS) {
+          deck.push({ suit, rank });
+        }
+      }
+      for (let i = deck.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [deck[i], deck[j]] = [deck[j], deck[i]];
+      }
+      return deck;
+    }
+
+    function isTrueVuileWas(hand) {
+      if (!hand || hand.length !== 4) return false;
+      let faces = 0;
+      let sevens = 0;
+      for (const c of hand) {
+        if (FACE_RANKS.includes(c.rank)) faces++;
+        if (c.rank === '7') sevens++;
+      }
+      return faces === 3 && sevens === 1;
+    }
+
+    function isRedSuit(suit) {
+      return suit === '♥' || suit === '♦';
+    }
+
+    function getNextActiveIndex(players, fromIndex, onlyInRound = false) {
+      const n = players.length;
+      for (let step = 1; step <= n; step++) {
+        const idx = (fromIndex + step) % n;
+        const p = players[idx];
+        if (!p.eliminated && (!onlyInRound || p.inRound)) return idx;
+      }
+      return fromIndex;
+    }
+
+    function getPlayerById(state, id) {
+      return state.players.find(p => p.id === id);
+    }
+
+    function addLog(state, msg) {
+      const logs = Array.isArray(state.logs) ? [...state.logs] : [];
+      logs.unshift(msg);
+      if (logs.length > 35) logs.pop();
+      state.logs = logs;
+    }
+
+    function canPlayerKnock(state, playerId) {
+      if (!state || state.status !== 'playing') return { ok: false, reason: '' };
+      const pIdx = state.players.findIndex(p => p.id === playerId);
+      if (pIdx !== state.turnIndex) return { ok: false, reason: 'Niet aan de beurt' };
+      const player = state.players[pIdx];
+      if (!player || !player.inRound) return { ok: false, reason: '' };
+      if (state.lastKnockerId === playerId) return { ok: false, reason: 'Niet 2× achter elkaar' };
+      const nextStake = state.stake + 1;
+      if (player.score + nextStake > 10) return { ok: false, reason: `Max 10 punten (${player.score}+${nextStake}>10)` };
+      return { ok: true, reason: '' };
+    }
+
+    function canPlayerCallVuileWas(state, playerId) {
+      if (!state || state.status !== 'playing') return { ok: false, reason: '' };
+      if (state.trickNumber !== 1) return { ok: false, reason: 'Alleen in slag 1' };
+      const pIdx = state.players.findIndex(p => p.id === playerId);
+      if (pIdx !== state.turnIndex) return { ok: false, reason: 'Niet aan de beurt' };
+      const player = state.players[pIdx];
+      if (!player || !player.inRound) return { ok: false, reason: '' };
+      if (player.vuileWasBlocked) return { ok: false, reason: 'Geblokkeerd na bluf' };
+      if ((state.deck || []).length < 4) return { ok: false, reason: 'Te weinig kaarten op stapel' };
+      return { ok: true, reason: '' };
+    }
+
+    function getPlayableCards(hand, leadSuit) {
+      if (!hand) return [];
+      if (!leadSuit) return hand;
+      const matching = hand.filter(c => c.suit === leadSuit);
+      return matching.length > 0 ? matching : hand;
+    }
+
+    function determineTrickWinner(trick, leadSuit) {
+      let best = null;
+      for (const play of trick) {
+        if (play.card.suit !== leadSuit) continue;
+        if (!best || RANK_VALUE[play.card.rank] > RANK_VALUE[best.card.rank]) {
+          best = play;
+        }
+      }
+      return best || trick[0];
+    }
+
+    // Start een nieuwe ronde op basis van huidige state
+    function setupNewRound(state, nextDealerIndex) {
+      // Markeer spelers >= 10 als geëlimineerd
+      state.players.forEach(p => {
+        if (p.score >= 10) p.eliminated = true;
+      });
+
+      const activePlayers = state.players.filter(p => !p.eliminated);
+      if (activePlayers.length <= 1) {
+        state.status = 'game_over';
+        const winner = activePlayers[0] || state.players.reduce((a, b) => a.score < b.score ? a : b);
+        addLog(state, `🏆 ${winner.name} wint het spel!`);
+        return state;
+      }
+
+      // Zorg dat dealerIndex een actieve speler is
+      let dIdx = nextDealerIndex % state.players.length;
+      if (state.players[dIdx].eliminated) {
+        dIdx = getNextActiveIndex(state.players, dIdx, false);
+      }
+
+      const deck = createShuffledDeck();
+      const hands = {};
+      state.players.forEach(p => {
+        p.inRound = !p.eliminated;
+        p.vuileWasBlocked = false;
+        if (!p.eliminated) {
+          hands[p.id] = deck.splice(0, 4);
+        } else {
+          hands[p.id] = [];
+        }
+      });
+
+      const hasArmoede = activePlayers.some(p => p.score === 9);
+      const startTurnIdx = getNextActiveIndex(state.players, dIdx, true);
+
+      state.roundNumber = (state.roundNumber || 0) + 1;
+      state.dealerIndex = dIdx;
+      state.turnIndex = startTurnIdx;
+      state.deck = deck;
+      state.hands = hands;
+      state.trickNumber = 1;
+      state.currentTrick = [];
+      state.leadSuit = null;
+      state.trickWinnerId = null;
+      state.lastKnockerId = null;
+      state.pendingKnock = null;
+      state.pendingVuileWas = null;
+      state.roundSummary = null;
+      state.isArmoede = hasArmoede;
+      state.stake = hasArmoede ? 2 : 1;
+
+      const dealerName = state.players[dIdx].name;
+      if (hasArmoede) {
+        const responses = {};
+        activePlayers.forEach(p => {
+          if (p.score === 9) responses[p.id] = 'play';
+        });
+        state.armoedeResponses = responses;
+        state.status = 'armoede_choice';
+        addLog(state, `⚠️ Ronde ${state.roundNumber}: ARMOEDE! Inzet start op 2. Deler: ${dealerName}.`);
+      } else {
+        state.armoedeResponses = {};
+        state.status = 'playing';
+        addLog(state, `🃏 Ronde ${state.roundNumber} gestart. Deler: ${dealerName}, ${state.players[startTurnIdx].name} begint.`);
+      }
+      return state;
+    }
+
+    // =========================================================================
+    // 6. FIRESTORE ACTIES (MET TRANSACTIES)
+    // =========================================================================
+    function generateRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = '';
+      for (let i = 0; i < 4; i++) code += chars[Math.floor(Math.random() * chars.length)];
+      return code;
+    }
+
+    async function createRoom(playerName) {
+      if (!authUser) return;
+      const code = generateRoomCode();
+      const ref = getRoomRef(code);
+      const initialState = {
+        code,
+        hostId: myId,
+        status: 'lobby',
+        roundNumber: 0,
+        players: [{
+          id: myId,
+          name: playerName,
+          isBot: false,
+          score: 0,
+          eliminated: false,
+          inRound: true,
+          vuileWasBlocked: false
+        }],
+        dealerIndex: 0,
+        turnIndex: 0,
+        stake: 1,
+        isArmoede: false,
+        armoedeResponses: {},
+        deck: [],
+        hands: {},
+        trickNumber: 1,
+        currentTrick: [],
+        leadSuit: null,
+        trickWinnerId: null,
+        lastKnockerId: null,
+        pendingKnock: null,
+        pendingVuileWas: null,
+        roundSummary: null,
+        logs: [`Tafel ${code} aangemaakt door ${playerName}.`],
+        updatedAt: Date.now()
+      };
+      await setDoc(ref, initialState);
+      myName = playerName;
+      joinRoomListener(code);
+      saveSessionToHash(code, playerName);
+    }
+
+    async function joinRoom(code, playerName) {
+      if (!authUser) return;
+      const cleanCode = code.trim().toUpperCase();
+      if (cleanCode.length < 3) {
+        showToast('Vul een geldige kamer-code in.', 'error');
+        return;
+      }
+      const ref = getRoomRef(cleanCode);
+      try {
+        await runTransaction(db, async (tx) => {
+          const snap = await tx.get(ref);
+          if (!snap.exists()) throw new Error('Tafel niet gevonden. Controleer de code.');
+          const data = snap.data();
+
+          const existing = data.players.find(p => p.id === myId);
+          if (existing) {
+            existing.name = playerName;
+            tx.update(ref, { players: data.players, updatedAt: Date.now() });
+            return;
+          }
+
+          if (data.status !== 'lobby') {
+            throw new Error('Dit potje is al begonnen.');
+          }
+          if (data.players.length >= 6) {
+            throw new Error('Deze tafel is vol (maximaal 6 spelers).');
+          }
+
+          data.players.push({
+            id: myId,
+            name: playerName,
+            isBot: false,
+            score: 0,
+            eliminated: false,
+            inRound: true,
+            vuileWasBlocked: false
+          });
+          addLog(data, `${playerName} is aangeschoven.`);
+          tx.update(ref, { players: data.players, logs: data.logs, updatedAt: Date.now() });
+        });
+        myName = playerName;
+        joinRoomListener(cleanCode);
+        saveSessionToHash(cleanCode, playerName);
+      } catch (err) {
+        showToast(err.message || 'Kon niet deelnemen.', 'error');
+      }
+    }
+
+    function joinRoomListener(code) {
+      if (unsubscribeRoom) unsubscribeRoom();
+      currentRoomCode = code;
+      const ref = getRoomRef(code);
+      let prevKnockId = null;
+
+      unsubscribeRoom = onSnapshot(ref, (snap) => {
+        if (!snap.exists()) {
+          showToast('Tafel bestaat niet meer.', 'error');
+          leaveRoom();
+          return;
+        }
+        const nextState = snap.data();
+
+        // Geluidseffect bij nieuwe klop
+        if (nextState.status === 'knock_response' && nextState.pendingKnock) {
+          const knockKey = `${nextState.roundNumber}-${nextState.pendingKnock.newStake}-${nextState.pendingKnock.knockerId}`;
+          if (knockKey !== prevKnockId) {
+            prevKnockId = knockKey;
+            playKnockSound();
+          }
+        }
+
+        roomState = nextState;
+        render();
+        scheduleHostAutomation();
+      }, (err) => {
+        console.error('Firestore listener error:', err);
+        showToast('Verbindingsfout met tafel.', 'error');
+      });
+    }
+
+    function leaveRoom() {
+      if (unsubscribeRoom) unsubscribeRoom();
+      unsubscribeRoom = null;
+      currentRoomCode = null;
+      roomState = null;
+      clearTimeout(botTimer);
+      clearTimeout(autoAdvanceTimer);
+      saveSessionToHash('', myName);
+      render();
+    }
+
+    async function mutateRoom(mutatorFn) {
+      if (!authUser || !currentRoomCode || isSubmitting) return;
+      isSubmitting = true;
+      try {
+        const ref = getRoomRef(currentRoomCode);
+        await runTransaction(db, async (tx) => {
+          const snap = await tx.get(ref);
+          if (!snap.exists()) return;
+          const data = JSON.parse(JSON.stringify(snap.data()));
+          const changed = mutatorFn(data);
+          if (changed !== false) {
+            data.updatedAt = Date.now();
+            tx.set(ref, data);
+          }
+        });
+      } catch (err) {
+        console.error('Transaction error:', err);
+        showToast(err.message || 'Actie mislukt.', 'error');
+      } finally {
+        isSubmitting = false;
+      }
+    }
+
+    // Lobby acties
+    async function addBot() {
+      await mutateRoom((state) => {
+        if (state.status !== 'lobby' || state.players.length >= 6) return false;
+        const usedNames = state.players.map(p => p.name);
+        const name = BOT_NAMES.find(n => !usedNames.includes(n)) || `Bot ${state.players.length + 1}`;
+        state.players.push({
+          id: 'bot_' + Math.random().toString(36).slice(2, 8),
+          name,
+          isBot: true,
+          score: 0,
+          eliminated: false,
+          inRound: true,
+          vuileWasBlocked: false
+        });
+        addLog(state, `🤖 ${name} toegevoegd aan de tafel.`);
+      });
+    }
+
+    async function removePlayer(playerId) {
+      await mutateRoom((state) => {
+        if (state.status !== 'lobby' || playerId === state.hostId) return false;
+        state.players = state.players.filter(p => p.id !== playerId);
+      });
+    }
+
+    async function startGame() {
+      await mutateRoom((state) => {
+        if (state.players.length < 2) {
+          throw new Error('Minimaal 2 spelers nodig om te starten.');
+        }
+        state.players.forEach(p => {
+          p.score = 0;
+          p.eliminated = false;
+          p.inRound = true;
+          p.vuileWasBlocked = false;
+        });
+        state.roundNumber = 0;
+        const firstDealer = Math.floor(Math.random() * state.players.length);
+        setupNewRound(state, firstDealer);
+      });
+    }
+
+    // Armoede keuze
+    async function submitArmoedeChoice(playerId, choice) {
+      await mutateRoom((state) => {
+        if (state.status !== 'armoede_choice') return false;
+        const player = getPlayerById(state, playerId);
+        if (!player || player.eliminated || player.score === 9) return false;
+        if (state.armoedeResponses[playerId]) return false;
+
+        state.armoedeResponses[playerId] = choice;
+        addLog(state, choice === 'play'
+          ? `${player.name} speelt mee in de armoede (voor 2).`
+          : `${player.name} speelt niet mee (+1 strafpunt).`);
+
+        const activePlayers = state.players.filter(p => !p.eliminated);
+        const allResponded = activePlayers.every(p => state.armoedeResponses[p.id]);
+
+        if (allResponded) {
+          const changes = {};
+          activePlayers.forEach(p => {
+            if (state.armoedeResponses[p.id] === 'fold') {
+              p.score += 1;
+              p.inRound = false;
+              changes[p.id] = 1;
+            } else {
+              changes[p.id] = 0;
+            }
+          });
+
+          const remaining = state.players.filter(p => !p.eliminated && p.inRound);
+          if (remaining.length <= 1) {
+            // Walkover: deler schuift 1 actieve speler door
+            const nextDealer = getNextActiveIndex(state.players, state.dealerIndex, false);
+            state.status = 'round_end';
+            state.roundSummary = {
+              winnerId: remaining[0] ? remaining[0].id : null,
+              reason: 'Niemand speelde mee tegen de armoede! Deler schuift door.',
+              boerBonus: false,
+              nextDealerIndex: nextDealer,
+              changes
+            };
+          } else {
+            // Zorg dat startspeler nog inRound is
+            state.turnIndex = getNextActiveIndex(state.players, state.dealerIndex, true);
+            state.status = 'playing';
+          }
+        }
+      });
+    }
+
+    // Vuile Was roepen
+    async function callVuileWas(playerId) {
+      await mutateRoom((state) => {
+        const check = canPlayerCallVuileWas(state, playerId);
+        if (!check.ok) throw new Error(check.reason || 'Vuile was nu niet mogelijk.');
+        const caller = getPlayerById(state, playerId);
+        state.status = 'vuile_was_check';
+        state.pendingVuileWas = {
+          callerId: playerId,
+          responses: {},
+          checkerId: null,
+          isTrue: null,
+          revealedCards: []
+        };
+        addLog(state, `🧺 ${caller.name} roept VUILE WAS!`);
+      });
+    }
+
+    // Reageren op Vuile Was (Geloven of Nakijken)
+    async function respondVuileWas(playerId, action) {
+      await mutateRoom((state) => {
+        if (state.status !== 'vuile_was_check' || !state.pendingVuileWas) return false;
+        const vw = state.pendingVuileWas;
+        if (vw.callerId === playerId) return false;
+        const responder = getPlayerById(state, playerId);
+        const caller = getPlayerById(state, vw.callerId);
+        if (!responder || !responder.inRound) return false;
+
+        if (action === 'check') {
+          // Eerste controleur wint via transactie!
+          const callerHand = state.hands[vw.callerId] || [];
+          const real = isTrueVuileWas(callerHand);
+          vw.checkerId = playerId;
+          vw.isTrue = real;
+          vw.revealedCards = [...callerHand];
+
+          if (real) {
+            responder.score += 1;
+            addLog(state, `🔍 ${responder.name} kijkt na: ECHTE vuile was! ${responder.name} +1 strafpunt.`);
+          } else {
+            caller.score += 1;
+            caller.vuileWasBlocked = true;
+            addLog(state, `🚨 ${responder.name} kijkt na: BLUF! ${caller.name} +1 strafpunt en houdt kaarten.`);
+          }
+          state.status = 'vuile_was_reveal';
+        } else {
+          // Geloven
+          vw.responses[playerId] = 'believe';
+          const others = state.players.filter(p => !p.eliminated && p.inRound && p.id !== vw.callerId);
+          const allBelieved = others.every(p => vw.responses[p.id] === 'believe');
+          if (allBelieved) {
+            state.hands[vw.callerId] = state.deck.splice(0, 4);
+            addLog(state, `✅ Iedereen gelooft ${caller.name}. 4 nieuwe kaarten gepakt.`);
+            state.pendingVuileWas = null;
+            state.status = 'playing';
+          }
+        }
+      });
+    }
+
+    // Na onthulling Vuile Was doorgaan
+    async function finishVuileWasReveal() {
+      await mutateRoom((state) => {
+        if (state.status !== 'vuile_was_reveal' || !state.pendingVuileWas) return false;
+        const vw = state.pendingVuileWas;
+        if (vw.isTrue && state.deck.length >= 4) {
+          state.hands[vw.callerId] = state.deck.splice(0, 4);
+        }
+        state.pendingVuileWas = null;
+        state.status = 'playing';
+      });
+    }
+
+    // Kloppen
+    async function callKnock(playerId) {
+      await mutateRoom((state) => {
+        const check = canPlayerKnock(state, playerId);
+        if (!check.ok) throw new Error(check.reason || 'Kloppen niet toegestaan.');
+        const knocker = getPlayerById(state, playerId);
+        const oldStake = state.stake;
+        const newStake = oldStake + 1;
+
+        state.status = 'knock_response';
+        state.pendingKnock = {
+          knockerId: playerId,
+          oldStake,
+          newStake,
+          responses: {}
+        };
+        addLog(state, `✊ ${knocker.name} KLOPT! (Inzet ${oldStake} → ${newStake})`);
+      });
+    }
+
+    // Reageren op Kloppen
+    async function respondKnock(playerId, action) {
+      await mutateRoom((state) => {
+        if (state.status !== 'knock_response' || !state.pendingKnock) return false;
+        const pk = state.pendingKnock;
+        if (pk.knockerId === playerId) return false;
+        const responder = getPlayerById(state, playerId);
+        if (!responder || !responder.inRound) return false;
+        if (pk.responses[playerId]) return false;
+
+        // Verplicht meegaan als nieuwe inzet boven 10 uitkomt
+        const mustCall = (responder.score + pk.newStake) > 10;
+        const finalAction = mustCall ? 'call' : action;
+
+        pk.responses[playerId] = finalAction;
+        addLog(state, finalAction === 'call'
+          ? `${responder.name} gaat mee${mustCall ? ' (verplicht)' : ''}.`
+          : `${responder.name} past (+${pk.oldStake} strafpunt${pk.oldStake > 1 ? 'en' : ''}).`);
+
+        const others = state.players.filter(p => !p.eliminated && p.inRound && p.id !== pk.knockerId);
+        const allResponded = others.every(p => pk.responses[p.id]);
+
+        if (allResponded) {
+          const changes = {};
+          others.forEach(p => {
+            if (pk.responses[p.id] === 'fold') {
+              p.score += pk.oldStake;
+              p.inRound = false;
+              changes[p.id] = pk.oldStake;
+            }
+          });
+
+          const remaining = state.players.filter(p => !p.eliminated && p.inRound);
+          if (remaining.length <= 1) {
+            // Iedereen gepast -> klopper wint direct!
+            const knockerIdx = state.players.findIndex(p => p.id === pk.knockerId);
+            const knocker = state.players[knockerIdx];
+            changes[knocker.id] = 0;
+            state.pendingKnock = null;
+            state.status = 'round_end';
+            state.roundSummary = {
+              winnerId: knocker.id,
+              reason: `Iedereen paste op de klop van ${knocker.name}!`,
+              boerBonus: false,
+              nextDealerIndex: knockerIdx,
+              changes
+            };
+            addLog(state, `🏆 ${knocker.name} wint de ronde doordat iedereen paste.`);
+          } else {
+            state.stake = pk.newStake;
+            state.lastKnockerId = pk.knockerId;
+            state.pendingKnock = null;
+            state.status = 'playing';
+          }
+        }
+      });
+    }
+
+    // Kaart spelen
+    async function playCard(playerId, cardIndex) {
+      await mutateRoom((state) => {
+        if (state.status !== 'playing') return false;
+        const pIdx = state.players.findIndex(p => p.id === playerId);
+        if (pIdx !== state.turnIndex) return false;
+        const hand = state.hands[playerId] || [];
+        const card = hand[cardIndex];
+        if (!card) return false;
+
+        // Controleer kleur bekennen
+        if (state.leadSuit) {
+          const hasSuit = hand.some(c => c.suit === state.leadSuit);
+          if (hasSuit && card.suit !== state.leadSuit) {
+            throw new Error(`Je moet kleur bekennen (${state.leadSuit})!`);
+          }
+        } else {
+          state.leadSuit = card.suit;
+        }
+
+        // Speel kaart
+        hand.splice(cardIndex, 1);
+        state.hands[playerId] = hand;
+        state.currentTrick.push({ playerId, card });
+
+        const activeInRound = state.players.filter(p => !p.eliminated && p.inRound);
+        if (state.currentTrick.length >= activeInRound.length) {
+          // Slag compleet!
+          const winningPlay = determineTrickWinner(state.currentTrick, state.leadSuit);
+          state.trickWinnerId = winningPlay.playerId;
+          const winner = getPlayerById(state, winningPlay.playerId);
+          addLog(state, `Slag ${state.trickNumber}: ${winner.name} wint met ${winningPlay.card.suit}${winningPlay.card.rank}.`);
+          state.status = 'trick_end';
+        } else {
+          state.turnIndex = getNextActiveIndex(state.players, pIdx, true);
+        }
+      });
+      playCardSound();
+    }
+
+    // Na slag-einde doorgaan naar volgende slag of ronde-einde
+    async function advanceAfterTrick() {
+      await mutateRoom((state) => {
+        if (state.status !== 'trick_end') return false;
+        const winnerIdx = state.players.findIndex(p => p.id === state.trickWinnerId);
+        const winner = state.players[winnerIdx];
+        const winningPlay = state.currentTrick.find(t => t.playerId === state.trickWinnerId);
+
+        if (state.trickNumber >= 4) {
+          // Einde van de ronde!
+          const boerBonus = winningPlay && winningPlay.card.rank === 'B';
+          const changes = {};
+          state.players.forEach(p => {
+            if (!p.eliminated && p.inRound) {
+              if (p.id === winner.id) {
+                const delta = boerBonus ? -1 : 0;
+                p.score += delta;
+                changes[p.id] = delta;
+              } else {
+                p.score += state.stake;
+                changes[p.id] = state.stake;
+              }
+            }
+          });
+
+          state.status = 'round_end';
+          state.roundSummary = {
+            winnerId: winner.id,
+            reason: boerBonus
+              ? `🎉 ${winner.name} wint de laatste slag met een BOER (-1 punt)!`
+              : `${winner.name} wint de 4e slag!`,
+            boerBonus,
+            nextDealerIndex: winnerIdx,
+            changes
+          };
+          addLog(state, boerBonus
+            ? `👑 ${winner.name} wint met een BOER (-1)! Overige spelers +${state.stake}.`
+            : `👑 ${winner.name} wint ronde ${state.roundNumber}. Overige spelers +${state.stake}.`);
+        } else {
+          // Volgende slag
+          state.trickNumber += 1;
+          state.currentTrick = [];
+          state.leadSuit = null;
+          state.trickWinnerId = null;
+          state.turnIndex = winnerIdx;
+          state.status = 'playing';
+        }
+      });
+    }
+
+    async function nextRound() {
+      await mutateRoom((state) => {
+        if (state.status !== 'round_end' || !state.roundSummary) return false;
+        setupNewRound(state, state.roundSummary.nextDealerIndex);
+      });
+    }
+
+    // =========================================================================
+    // 7. HOST-AUTOMATISERING (BOTS & SLAG-TIMERS)
+    // =========================================================================
+    function scheduleHostAutomation() {
+      clearTimeout(botTimer);
+      clearTimeout(autoAdvanceTimer);
+      if (!roomState || roomState.hostId !== myId) return;
+
+      // Automatisch doorgaan na slag-einde (1.7 sec)
+      if (roomState.status === 'trick_end') {
+        autoAdvanceTimer = setTimeout(() => advanceAfterTrick(), 1700);
+        return;
+      }
+
+      // Automatisch doorgaan na Vuile Was onthulling (2.8 sec)
+      if (roomState.status === 'vuile_was_reveal') {
+        autoAdvanceTimer = setTimeout(() => finishVuileWasReveal(), 2800);
+        return;
+      }
+
+      // Bot-acties met kleine vertraging
+      botTimer = setTimeout(() => runBotTurn(), 900);
+    }
+
+    async function runBotTurn() {
+      if (!roomState || roomState.hostId !== myId) return;
+      const st = roomState;
+
+      // 1. Armoede keuze voor bots
+      if (st.status === 'armoede_choice') {
+        const bot = st.players.find(p => p.isBot && !p.eliminated && p.score !== 9 && !st.armoedeResponses[p.id]);
+        if (bot) {
+          const hand = st.hands[bot.id] || [];
+          const highCards = hand.filter(c => RANK_VALUE[c.rank] >= 6).length;
+          await submitArmoedeChoice(bot.id, highCards >= 2 ? 'play' : 'fold');
+        }
+        return;
+      }
+
+      // 2. Vuile Was check door bots
+      if (st.status === 'vuile_was_check' && st.pendingVuileWas) {
+        const vw = st.pendingVuileWas;
+        const bot = st.players.find(p => p.isBot && !p.eliminated && p.inRound && p.id !== vw.callerId && !vw.responses[p.id]);
+        if (bot) {
+          // 22% kans om na te kijken (tenzij bot op 9 staat)
+          const action = (bot.score < 9 && Math.random() < 0.22) ? 'check' : 'believe';
+          await respondVuileWas(bot.id, action);
+        }
+        return;
+      }
+
+      // 3. Klop-reactie door bots
+      if (st.status === 'knock_response' && st.pendingKnock) {
+        const pk = st.pendingKnock;
+        const bot = st.players.find(p => p.isBot && !p.eliminated && p.inRound && p.id !== pk.knockerId && !pk.responses[p.id]);
+        if (bot) {
+          const mustCall = (bot.score + pk.newStake) > 10;
+          if (mustCall) {
+            await respondKnock(bot.id, 'call');
+          } else {
+            const hand = st.hands[bot.id] || [];
+            const avg = hand.reduce((s, c) => s + RANK_VALUE[c.rank], 0) / (hand.length || 1);
+            await respondKnock(bot.id, avg >= 4.2 ? 'call' : 'fold');
+          }
+        }
+        return;
+      }
+
+      // 4. Bot aan de beurt tijdens spelen
+      if (st.status === 'playing') {
+        const current = st.players[st.turnIndex];
+        if (!current || !current.isBot) return;
+        const hand = st.hands[current.id] || [];
+
+        // Check Vuile Was
+        if (canPlayerCallVuileWas(st, current.id).ok) {
+          if (isTrueVuileWas(hand) || Math.random() < 0.06) {
+            await callVuileWas(current.id);
+            return;
+          }
+        }
+
+        // Check Kloppen (als sterke hand)
+        if (canPlayerKnock(st, current.id).ok) {
+          const hasTen = hand.some(c => c.rank === '10');
+          if (hasTen && Math.random() < 0.28) {
+            await callKnock(current.id);
+            return;
+          }
+        }
+
+        // Speel een legale kaart
+        const playable = getPlayableCards(hand, st.leadSuit);
+        const chosen = playable[Math.floor(Math.random() * playable.length)];
+        const idx = hand.findIndex(c => c.suit === chosen.suit && c.rank === chosen.rank);
+        await playCard(current.id, idx >= 0 ? idx : 0);
+      }
+    }
+
+    // =========================================================================
+    // 8. RENDERING (LOBBY & SPEELTAFEL)
+    // =========================================================================
+    function renderCardHTML(card, { playable = false, disabled = false, small = false, idx = -1 } = {}) {
+      const red = isRedSuit(card.suit);
+      const colorClass = red ? 'text-rose-600' : 'text-slate-900';
+      const sizeClass = small ? 'w-14 h-20 p-1.5' : 'w-[74px] sm:w-20 h-28 sm:h-32 p-2';
+      const rankSize = small ? 'text-sm' : 'text-lg sm:text-xl';
+      const suitSize = small ? 'text-xl' : 'text-3xl sm:text-4xl';
+      const stateClass = playable ? 'playable cursor-pointer' : (disabled ? 'disabled-card' : '');
+
+      return `
+        <button
+          ${playable ? `data-play-idx="${idx}"` : 'disabled'}
+          class="playing-card ${sizeClass} ${stateClass} flex flex-col justify-between relative select-none text-left"
+        >
+          <div class="flex flex-col items-center leading-none w-fit ${colorClass}">
+            <span class="font-black ${rankSize} tracking-tighter">${card.rank}</span>
+            <span class="text-xs">${card.suit}</span>
+          </div>
+          <div class="absolute inset-0 flex items-center justify-center pointer-events-none ${colorClass}">
+            <span class="${suitSize} leading-none">${card.suit}</span>
+          </div>
+          <div class="flex flex-col items-center leading-none w-fit self-end rotate-180 ${colorClass}">
+            <span class="font-black ${rankSize} tracking-tighter">${card.rank}</span>
+          </div>
+        </button>
+      `;
+    }
+
+    function renderLanding() {
+      const saved = readSessionFromHash();
+      const defaultName = myName || saved.name || '';
+      const defaultCode = saved.room || '';
+
+      return `
+        <div class="flex-1 flex flex-col justify-center p-5 max-w-md w-full mx-auto">
+          <div class="text-center mb-7">
+            <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-400/30 text-4xl mb-3 shadow-lg">
+              🃏
+            </div>
+            <h1 class="text-4xl font-black tracking-tight text-white">TOEPEN</h1>
+            <p class="text-emerald-200/75 text-sm mt-1">Live op je eigen telefoon • 1 stok van 32 kaarten</p>
+          </div>
+
+          <div class="bg-slate-900/80 backdrop-blur-md border border-emerald-500/25 rounded-2xl p-5 shadow-2xl space-y-4">
+            <div>
+              <label class="block text-xs font-bold uppercase tracking-wider text-emerald-300/90 mb-1.5">Jouw naam</label>
+              <input id="input-name" type="text" maxlength="16" value="${defaultName}" placeholder="Bijv. Bram"
+                class="w-full px-4 py-3.5 rounded-xl bg-slate-950/90 border border-slate-700 focus:border-emerald-400 focus:outline-none text-white font-semibold text-base" />
+            </div>
+
+            <button id="btn-create-room" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 active:scale-[0.98] text-slate-950 font-extrabold text-base shadow-lg transition">
+              + Nieuwe tafel aanmaken
+            </button>
+
+            <div class="flex items-center gap-3 py-1">
+              <div class="flex-1 h-px bg-slate-800"></div>
+              <span class="text-xs font-semibold text-slate-500 uppercase">of meedoen</span>
+              <div class="flex-1 h-px bg-slate-800"></div>
+            </div>
+
+            <div class="flex gap-2">
+              <input id="input-code" type="text" maxlength="6" value="${defaultCode}" placeholder="CODE"
+                class="w-32 px-3 py-3.5 rounded-xl bg-slate-950/90 border border-slate-700 focus:border-emerald-400 focus:outline-none text-white font-black text-center uppercase tracking-widest text-base" />
+              <button id="btn-join-room" class="flex-1 py-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-[0.98] border border-slate-600 text-white font-bold text-base transition">
+                Deelnemen
+              </button>
+            </div>
+          </div>
+
+          <button id="btn-open-rules-landing" class="mt-5 mx-auto text-xs font-semibold text-emerald-300/80 hover:text-emerald-200 underline underline-offset-4">
+            Bekijk alle huisregels (Armoede, Vuile Was, Boer-bonus)
+          </button>
+        </div>
+      `;
+    }
+
+    function renderLobby(st) {
+      const isHost = st.hostId === myId;
+      return `
+        <div class="flex-1 flex flex-col p-4 max-w-md w-full mx-auto">
+          <div class="flex items-center justify-between mb-4">
+            <button id="btn-leave-room" class="px-3 py-2 rounded-xl bg-slate-900/80 border border-slate-700 text-xs font-bold text-slate-300">← Terug</button>
+            <button id="btn-open-rules" class="w-9 h-9 rounded-xl bg-slate-900/80 border border-slate-700 text-sm font-black text-emerald-300">?</button>
+          </div>
+
+          <div class="bg-slate-900/85 border border-emerald-500/30 rounded-2xl p-5 text-center shadow-xl mb-4">
+            <p class="text-xs font-bold uppercase tracking-widest text-emerald-300/80">Kamer-code</p>
+            <div class="flex items-center justify-center gap-3 mt-1">
+              <span class="text-4xl font-black tracking-[0.2em] text-white">${st.code}</span>
+              <button id="btn-copy-code" class="px-3 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-300 text-xs font-bold">
+                Kopieer
+              </button>
+            </div>
+            <p class="text-xs text-slate-400 mt-2">Deel deze code met je vrienden (2–6 spelers)</p>
+          </div>
+
+          <div class="bg-slate-900/75 border border-slate-800 rounded-2xl p-4 flex-1 flex flex-col">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-sm font-bold text-slate-200">Spelers aan tafel (${st.players.length}/6)</h2>
+              ${isHost && st.players.length < 6 ? `
+                <button id="btn-add-bot" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-emerald-300">
+                  + Bot toevoegen
+                </button>
+              ` : ''}
+            </div>
+
+            <div class="space-y-2 flex-1">
+              ${st.players.map((p, i) => `
+                <div class="flex items-center justify-between px-3.5 py-3 rounded-xl bg-slate-950/70 border ${p.id === myId ? 'border-emerald-500/50' : 'border-slate-800'}">
+                  <div class="flex items-center gap-2.5">
+                    <span class="w-7 h-7 rounded-full bg-emerald-500/20 text-emerald-300 font-black text-xs flex items-center justify-center">${i + 1}</span>
+                    <span class="font-bold text-sm text-white">${p.name}</span>
+                    ${p.id === st.hostId ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold">HOST</span>' : ''}
+                    ${p.id === myId ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold">JIJ</span>' : ''}
+                  </div>
+                  ${isHost && p.id !== st.hostId ? `
+                    <button data-remove-player="${p.id}" class="text-xs text-rose-400 hover:text-rose-300 font-bold px-2 py-1">✕</button>
+                  ` : ''}
+                </div>
+              `).join('')}
+            </div>
+
+            <div class="mt-4 pt-3 border-t border-slate-800">
+              ${isHost ? `
+                <button id="btn-start-game" ${st.players.length < 2 ? 'disabled' : ''} class="w-full py-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 disabled:opacity-40 text-slate-950 font-black text-base shadow-lg active:scale-[0.98] transition">
+                  ${st.players.length < 2 ? 'Wachten op minimaal 2 spelers...' : 'Spel starten!'}
+                </button>
+              ` : `
+                <div class="text-center py-3 text-sm font-semibold text-emerald-200/80">
+                  Wachten tot de host het spel start...
+                </div>
+              `}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderGame(st) {
+      const me = getPlayerById(st, myId);
+      const myHand = (st.hands && st.hands[myId]) ? st.hands[myId] : [];
+      const isMyTurn = st.status === 'playing' && st.players[st.turnIndex]?.id === myId;
+      const isHost = st.hostId === myId;
+
+      const playableSet = isMyTurn ? getPlayableCards(myHand, st.leadSuit) : [];
+      const knockCheck = canPlayerKnock(st, myId);
+      const vwCheck = canPlayerCallVuileWas(st, myId);
+      const hasTrueVW = isTrueVuileWas(myHand);
+
+      // Status tekst
+      let statusText = '';
+      if (st.status === 'armoede_choice') statusText = '⚠️ ARMOEDE! Kies of je meespeelt';
+      else if (st.status === 'vuile_was_check') statusText = `🧺 ${getPlayerById(st, st.pendingVuileWas.callerId)?.name} roept Vuile Was!`;
+      else if (st.status === 'vuile_was_reveal') statusText = '🔍 Vuile Was controle';
+      else if (st.status === 'knock_response') statusText = `✊ ${getPlayerById(st, st.pendingKnock.knockerId)?.name} heeft geklopt!`;
+      else if (st.status === 'trick_end') statusText = `Slag ${st.trickNumber} gewonnen door ${getPlayerById(st, st.trickWinnerId)?.name}`;
+      else if (st.status === 'round_end') statusText = 'Ronde afgelopen';
+      else if (st.status === 'game_over') statusText = '🏆 Spel afgelopen!';
+      else statusText = isMyTurn ? 'Jij bent aan de beurt!' : `${st.players[st.turnIndex]?.name} is aan de beurt`;
+
+      return `
+        <!-- Top Header -->
+        <header class="px-3 py-2.5 bg-slate-950/70 backdrop-blur-md border-b border-emerald-500/20 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <button id="btn-copy-code" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-black tracking-wider text-emerald-300">
+              ${st.code}
+            </button>
+            <div class="flex items-center gap-1.5 text-xs font-bold">
+              <span class="px-2 py-1 rounded-md bg-slate-800 text-slate-200">Slag ${st.trickNumber}/4</span>
+              <span class="px-2 py-1 rounded-md ${st.isArmoede ? 'bg-amber-500/25 text-amber-300 border border-amber-400/40' : 'bg-emerald-500/20 text-emerald-300'}">
+                Inzet: ${st.stake}
+              </span>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="btn-toggle-sound" class="w-8 h-8 rounded-lg bg-slate-900 border border-slate-700 text-sm flex items-center justify-center" title="Geluid">
+              ${soundEnabled ? '🔊' : '🔇'}
+            </button>
+            <button id="btn-open-scoreboard" class="w-8 h-8 rounded-lg bg-slate-900 border border-slate-700 text-sm flex items-center justify-center" title="Scorebord">
+              🏆
+            </button>
+            <button id="btn-open-rules" class="w-8 h-8 rounded-lg bg-slate-900 border border-slate-700 text-xs font-black text-emerald-300 flex items-center justify-center" title="Spelregels">
+              ?
+            </button>
+          </div>
+        </header>
+
+        <!-- Spelers & Scorebalk -->
+        <div class="px-2.5 py-2 bg-slate-950/40 border-b border-white/5 flex gap-1.5 overflow-x-auto">
+          ${st.players.map((p, idx) => {
+            const isTurn = st.status === 'playing' && idx === st.turnIndex;
+            const isDealer = idx === st.dealerIndex;
+            const scoreColor = p.eliminated ? 'text-slate-500 line-through' :
+              p.score === 9 ? 'text-rose-400' :
+              p.score === 8 ? 'text-amber-300' :
+              p.score < 0 ? 'text-emerald-400' : 'text-white';
+            return `
+              <div class="flex-1 min-w-[78px] px-2.5 py-1.5 rounded-xl border transition ${
+                isTurn ? 'bg-emerald-500/20 border-emerald-400 shadow-md' :
+                p.eliminated ? 'bg-slate-950/60 border-slate-800/60 opacity-50' :
+                !p.inRound ? 'bg-slate-900/50 border-slate-800 opacity-60' :
+                'bg-slate-900/80 border-slate-800'
+              }">
+                <div class="flex items-center justify-between gap-1">
+                  <span class="text-[11px] font-bold truncate ${p.id === myId ? 'text-emerald-300' : 'text-slate-200'}">${p.name}</span>
+                  ${isDealer ? '<span class="text-[9px] px-1 rounded bg-amber-500/25 text-amber-300 font-black">D</span>' : ''}
+                </div>
+                <div class="flex items-center justify-between mt-0.5">
+                  <span class="text-sm font-black ${scoreColor}">${p.score}</span>
+                  <span class="text-[10px] font-bold ${p.eliminated ? 'text-rose-500' : !p.inRound ? 'text-slate-400' : 'text-emerald-400/80'}">
+                    ${p.eliminated ? 'AF' : !p.inRound ? 'Pas' : (p.score === 9 ? 'Armoede' : `${(st.hands[p.id] || []).length}🃏`)}
+                  </span>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        <!-- Statusbalk -->
+        <div class="px-4 py-2 text-center">
+          <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-slate-950/60 border border-emerald-500/25 text-xs font-bold ${isMyTurn ? 'text-emerald-300 pulse-amber' : 'text-slate-200'}">
+            <span>${statusText}</span>
+            <span class="text-slate-500">•</span>
+            <span class="text-slate-400">Stapel: ${(st.deck || []).length}</span>
+          </div>
+        </div>
+
+        <!-- Centraal Speelveld (Tafel) -->
+        <main class="flex-1 flex flex-col items-center justify-center px-3 py-2 relative">
+          ${renderCenterArea(st, isHost)}
+        </main>
+
+        <!-- Actiebalk (Kloppen & Vuile Was) -->
+        ${st.status === 'playing' && me && me.inRound && !me.eliminated ? `
+          <div class="px-3 pb-2 flex gap-2 max-w-md w-full mx-auto">
+            <button id="btn-knock" ${!knockCheck.ok ? 'disabled' : ''} class="flex-1 py-2.5 px-3 rounded-xl font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 border transition ${
+              knockCheck.ok
+                ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 border-amber-300 shadow-lg active:scale-95'
+                : 'bg-slate-900/70 text-slate-500 border-slate-800 cursor-not-allowed'
+            }">
+              <span>✊</span>
+              <span>Kloppen (${st.stake}→${st.stake + 1})</span>
+            </button>
+
+            ${st.trickNumber === 1 ? `
+              <button id="btn-vuile-was" ${!vwCheck.ok ? 'disabled' : ''} class="flex-1 py-2.5 px-3 rounded-xl font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 border transition ${
+                vwCheck.ok
+                  ? (hasTrueVW
+                      ? 'bg-gradient-to-r from-emerald-400 to-teal-400 text-slate-950 border-emerald-200 shadow-lg active:scale-95'
+                      : 'bg-slate-800 hover:bg-slate-700 text-amber-200 border-amber-500/40 active:scale-95')
+                  : 'bg-slate-900/70 text-slate-500 border-slate-800 cursor-not-allowed'
+              }">
+                <span>🧺</span>
+                <span>Vuile Was ${vwCheck.ok ? (hasTrueVW ? '(Echt!)' : '(Bluf)') : ''}</span>
+              </button>
+            ` : ''}
+          </div>
+        ` : ''}
+
+        <!-- Eigen Hand -->
+        <section class="px-2 pt-2 pb-5 bg-gradient-to-t from-slate-950/90 via-slate-950/60 to-transparent">
+          ${isMyTurn && st.leadSuit && myHand.some(c => c.suit === st.leadSuit) ? `
+            <p class="text-center text-[11px] font-bold text-amber-300 mb-1.5">Kleur bekennen verplicht: ${st.leadSuit}</p>
+          ` : ''}
+          <div class="flex items-center justify-center gap-2 sm:gap-3 min-h-[116px]">
+            ${me && !me.eliminated ? (
+              myHand.length > 0
+                ? myHand.map((card, idx) => {
+                    const isPlayable = isMyTurn && playableSet.some(c => c.suit === card.suit && c.rank === card.rank);
+                    const isDisabled = isMyTurn && !isPlayable;
+                    return renderCardHTML(card, { playable: isPlayable, disabled: isDisabled, idx });
+                  }).join('')
+                : '<p class="text-xs text-slate-500 font-semibold">Geen kaarten meer in hand</p>'
+            ) : '<p class="text-xs text-rose-400 font-bold">Je ligt uit het spel — je kijkt mee</p>'}
+          </div>
+        </section>
+      `;
+    }
+
+    function renderCenterArea(st, isHost) {
+      const me = getPlayerById(st, myId);
+
+      // 1. Armoede Keuze Overlay
+      if (st.status === 'armoede_choice') {
+        const alreadyChosen = st.armoedeResponses && st.armoedeResponses[myId];
+        const mustPlay = me && me.score === 9;
+        return `
+          <div class="w-full max-w-sm bg-slate-900/95 border border-amber-500/50 rounded-2xl p-5 text-center shadow-2xl animate-pop">
+            <div class="text-3xl mb-1">⚠️</div>
+            <h3 class="text-lg font-black text-amber-300">ARMOEDE!</h3>
+            <p class="text-xs text-slate-300 mt-1">Er staat iemand op 9 punten. Deze ronde start op <b>2 punten</b>.</p>
+            ${mustPlay ? `
+              <p class="mt-4 text-xs font-bold text-emerald-300 bg-emerald-500/15 py-2.5 px-3 rounded-xl">Jij staat op 9 punten en speelt automatisch mee.</p>
+            ` : (!me || me.eliminated) ? `
+              <p class="mt-4 text-xs text-slate-400">Wachten op keuzes van actieve spelers...</p>
+            ` : alreadyChosen ? `
+              <p class="mt-4 text-xs font-bold text-emerald-300">Keuze opgeslagen. Wachten op de rest...</p>
+            ` : `
+              <div class="flex gap-2.5 mt-4">
+                <button id="btn-armoede-play" class="flex-1 py-3 rounded-xl bg-emerald-500 text-slate-950 font-black text-sm active:scale-95">Meespelen (2)</button>
+                <button id="btn-armoede-fold" class="flex-1 py-3 rounded-xl bg-rose-600/90 text-white font-black text-sm active:scale-95">Niet mee (+1)</button>
+              </div>
+            `}
+          </div>
+        `;
+      }
+
+      // 2. Vuile Was Check Overlay
+      if (st.status === 'vuile_was_check' && st.pendingVuileWas) {
+        const vw = st.pendingVuileWas;
+        const caller = getPlayerById(st, vw.callerId);
+        const isCaller = vw.callerId === myId;
+        const alreadyBelieved = vw.responses && vw.responses[myId] === 'believe';
+        return `
+          <div class="w-full max-w-sm bg-slate-900/95 border border-emerald-400/50 rounded-2xl p-5 text-center shadow-2xl animate-pop">
+            <div class="text-3xl mb-1">🧺</div>
+            <h3 class="text-lg font-black text-white">${caller?.name} roept Vuile Was!</h3>
+            <p class="text-xs text-slate-300 mt-1">3 plaatjes (A-H-V-B) + één 7. Of is het een bluf?</p>
+            ${isCaller ? `
+              <p class="mt-4 text-xs font-bold text-amber-300">Wachten of iemand je nakijkt...</p>
+            ` : (!me || !me.inRound || me.eliminated) ? `
+              <p class="mt-4 text-xs text-slate-400">Actieve spelers kiezen...</p>
+            ` : alreadyBelieved ? `
+              <p class="mt-4 text-xs font-bold text-emerald-300">Je gelooft het. Wachten op anderen...</p>
+            ` : `
+              <div class="flex gap-2.5 mt-4">
+                <button id="btn-vw-believe" class="flex-1 py-3 rounded-xl bg-emerald-500 text-slate-950 font-black text-sm active:scale-95">Geloven</button>
+                <button id="btn-vw-check" class="flex-1 py-3 rounded-xl bg-amber-500 text-slate-950 font-black text-sm active:scale-95">🔍 Nakijken!</button>
+              </div>
+            `}
+          </div>
+        `;
+      }
+
+      // 3. Vuile Was Onthulling
+      if (st.status === 'vuile_was_reveal' && st.pendingVuileWas) {
+        const vw = st.pendingVuileWas;
+        const caller = getPlayerById(st, vw.callerId);
+        const checker = getPlayerById(st, vw.checkerId);
+        return `
+          <div class="w-full max-w-sm bg-slate-900/95 border ${vw.isTrue ? 'border-emerald-400' : 'border-rose-500'} rounded-2xl p-4 text-center shadow-2xl animate-pop">
+            <h3 class="text-base font-black ${vw.isTrue ? 'text-emerald-400' : 'text-rose-400'}">
+              ${vw.isTrue ? '✅ ECHTE VUILE WAS!' : '🚨 BETRAPT OP BLUF!'}
+            </h3>
+            <p class="text-xs text-slate-300 mt-1 mb-3">
+              ${vw.isTrue
+                ? `${checker?.name} krijgt +1 strafpunt. ${caller?.name} pakt 4 nieuwe kaarten.`
+                : `${caller?.name} krijgt +1 strafpunt en houdt deze kaarten.`}
+            </p>
+            <div class="flex justify-center gap-1.5 mb-3">
+              ${(vw.revealedCards || []).map(c => renderCardHTML(c, { small: true })).join('')}
+            </div>
+            ${isHost ? `<button id="btn-vw-continue" class="px-5 py-2 rounded-xl bg-slate-800 text-xs font-bold text-white">Doorgaan</button>` : ''}
+          </div>
+        `;
+      }
+
+      // 4. Klop-reactie Overlay
+      if (st.status === 'knock_response' && st.pendingKnock) {
+        const pk = st.pendingKnock;
+        const knocker = getPlayerById(st, pk.knockerId);
+        const isKnocker = pk.knockerId === myId;
+        const alreadyResp = pk.responses && pk.responses[myId];
+        const mustCall = me && (me.score + pk.newStake > 10);
+
+        return `
+          <div class="w-full max-w-sm bg-slate-900/95 border border-amber-400 rounded-2xl p-5 text-center shadow-2xl animate-pop">
+            <div class="text-3xl mb-1">✊</div>
+            <h3 class="text-lg font-black text-amber-300">${knocker?.name} KLOPT!</h3>
+            <p class="text-xs text-slate-300 mt-1">Inzet gaat van <b>${pk.oldStake}</b> naar <b>${pk.newStake}</b> punten.</p>
+            ${isKnocker ? `
+              <p class="mt-4 text-xs font-bold text-amber-200">Wachten op reactie van de anderen...</p>
+            ` : (!me || !me.inRound || me.eliminated) ? `
+              <p class="mt-4 text-xs text-slate-400">Wachten op reacties...</p>
+            ` : alreadyResp ? `
+              <p class="mt-4 text-xs font-bold text-emerald-300">Keuze opgeslagen. Wachten op de rest...</p>
+            ` : `
+              ${mustCall ? `<p class="mt-2 text-[11px] font-bold text-rose-300">Je komt boven 10 uit → je bent verplicht mee te gaan!</p>` : ''}
+              <div class="flex gap-2.5 mt-4">
+                <button id="btn-knock-call" class="flex-1 py-3 rounded-xl bg-emerald-500 text-slate-950 font-black text-sm active:scale-95">
+                  Meegaan (${pk.newStake})
+                </button>
+                <button id="btn-knock-fold" ${mustCall ? 'disabled' : ''} class="flex-1 py-3 rounded-xl font-black text-sm ${
+                  mustCall ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : 'bg-rose-600 text-white active:scale-95'
+                }">
+                  Passen (+${pk.oldStake})
+                </button>
+              </div>
+            `}
+          </div>
+        `;
+      }
+
+      // 5. Ronde-einde Overlay
+      if (st.status === 'round_end' && st.roundSummary) {
+        const sum = st.roundSummary;
+        return `
+          <div class="w-full max-w-sm bg-slate-900/95 border border-emerald-400/50 rounded-2xl p-5 text-center shadow-2xl animate-pop">
+            <div class="text-3xl mb-1">${sum.boerBonus ? '🃏✨' : '👑'}</div>
+            <h3 class="text-base font-black text-white">${sum.reason}</h3>
+            <div class="mt-3 space-y-1.5 text-left">
+              ${st.players.map(p => {
+                const delta = sum.changes ? sum.changes[p.id] : undefined;
+                if (delta === undefined && p.eliminated) return '';
+                return `
+                  <div class="flex items-center justify-between px-3 py-1.5 rounded-lg bg-slate-950/70 text-xs">
+                    <span class="font-bold text-slate-200">${p.name}</span>
+                    <div class="flex items-center gap-2">
+                      ${delta !== undefined ? `<span class="font-black ${delta < 0 ? 'text-emerald-400' : delta > 0 ? 'text-rose-400' : 'text-slate-400'}">${delta > 0 ? '+' + delta : delta}</span>` : ''}
+                      <span class="font-black text-white w-8 text-right">${p.score} pt</span>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+            ${isHost ? `
+              <button id="btn-next-round" class="mt-4 w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-black text-sm shadow-lg active:scale-95">
+                Volgende ronde starten
+              </button>
+            ` : `<p class="mt-4 text-xs text-emerald-200/75">Wachten tot host de volgende ronde start...</p>`}
+          </div>
+        `;
+      }
+
+      // 6. Spel afgelopen
+      if (st.status === 'game_over') {
+        const sorted = [...st.players].sort((a, b) => a.score - b.score);
+        const champ = sorted[0];
+        return `
+          <div class="w-full max-w-sm bg-slate-900/95 border border-amber-400 rounded-2xl p-6 text-center shadow-2xl animate-pop">
+            <div class="text-5xl mb-2">🏆</div>
+            <h2 class="text-2xl font-black text-amber-300">${champ?.name} WINT!</h2>
+            <p class="text-xs text-slate-400 mt-1 mb-4">Eindstand na ${st.roundNumber} rondes</p>
+            <div class="space-y-1.5 mb-5 text-left">
+              ${sorted.map((p, i) => `
+                <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-950/75 text-sm">
+                  <span class="font-bold text-white">${i + 1}. ${p.name}</span>
+                  <span class="font-black ${p.score >= 10 ? 'text-rose-400' : 'text-emerald-400'}">${p.score} pt</span>
+                </div>
+              `).join('')}
+            </div>
+            ${isHost ? `
+              <button id="btn-restart-game" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-black text-base shadow-lg">
+                Nieuw potje spelen
+              </button>
+            ` : `<p class="text-xs text-slate-400">Wachten op host voor een nieuw potje...</p>`}
+          </div>
+        `;
+      }
+
+      // 7. Normale tafel: gespeelde kaarten in huidige slag
+      const trick = st.currentTrick || [];
+      return `
+        <div class="w-full flex flex-col items-center justify-center min-h-[170px]">
+          ${trick.length === 0 ? `
+            <div class="px-5 py-6 rounded-2xl border-2 border-dashed border-emerald-500/20 text-center">
+              <p class="text-xs font-semibold text-emerald-200/50">Nog geen kaarten op tafel</p>
+              <p class="text-[11px] text-emerald-200/35 mt-1">${st.players[st.turnIndex]?.name} komt uit</p>
+            </div>
+          ` : `
+            <div class="flex flex-wrap items-center justify-center gap-3">
+              ${trick.map(play => {
+                const p = getPlayerById(st, play.playerId);
+                const isWinner = st.status === 'trick_end' && st.trickWinnerId === play.playerId;
+                return `
+                  <div class="flex flex-col items-center gap-1.5 animate-pop ${isWinner ? 'scale-105' : ''}">
+                    <div class="rounded-xl ${isWinner ? 'ring-2 ring-amber-400 shadow-lg shadow-amber-500/20' : ''}">
+                      ${renderCardHTML(play.card, { small: true })}
+                    </div>
+                    <span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${isWinner ? 'bg-amber-400 text-slate-950' : 'bg-slate-950/70 text-slate-200'}">
+                      ${p?.name || ''}
+                    </span>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    function render() {
+      const root = document.getElementById('app');
+      if (!authUser) return;
+
+      if (!currentRoomCode || !roomState) {
+        root.innerHTML = renderLanding();
+      } else if (roomState.status === 'lobby') {
+        root.innerHTML = renderLobby(roomState);
+      } else {
+        root.innerHTML = renderGame(roomState);
+      }
+      bindEvents();
+    }
+
+    // =========================================================================
+    // 9. EVENT LISTENERS & MODALS
+    // =========================================================================
+    function openScoreboardModal() {
+      if (!roomState) return;
+      const content = document.getElementById('scoreboard-content');
+      const sorted = [...roomState.players].sort((a, b) => a.score - b.score);
+      content.innerHTML = `
+        <div>
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Stand (10 = AF)</h3>
+          <div class="space-y-1.5">
+            ${sorted.map(p => `
+              <div class="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-slate-800">
+                <span class="font-bold text-sm text-white">${p.name} ${p.eliminated ? '<span class="text-xs text-rose-400 ml-1">(AF)</span>' : ''}</span>
+                <span class="font-black text-base ${p.score >= 10 ? 'text-rose-400' : p.score < 0 ? 'text-emerald-400' : 'text-white'}">${p.score}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+        <div>
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Logboek</h3>
+          <div class="space-y-1 text-xs text-slate-300 bg-slate-950/60 p-3 rounded-xl max-h-48 overflow-y-auto">
+            ${(roomState.logs || []).map(l => `<div class="py-0.5 border-b border-slate-800/60 last:border-0">${l}</div>`).join('')}
+          </div>
+        </div>
+      `;
+      const m = document.getElementById('scoreboard-modal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    }
+
+    function openRulesModal() {
+      const m = document.getElementById('rules-modal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    }
+
+    document.getElementById('close-rules-btn').onclick = () => {
+      const m = document.getElementById('rules-modal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    };
+    document.getElementById('close-scoreboard-btn').onclick = () => {
+      const m = document.getElementById('scoreboard-modal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    };
+
+    function bindEvents() {
+      const on = (id, fn) => {
+        const el = document.getElementById(id);
+        if (el) el.onclick = fn;
+      };
+
+      // Landing
+      on('btn-create-room', () => {
+        const name = document.getElementById('input-name')?.value.trim();
+        if (!name) return showToast('Vul eerst je naam in.', 'warn');
+        createRoom(name);
+      });
+      on('btn-join-room', () => {
+        const name = document.getElementById('input-name')?.value.trim();
+        const code = document.getElementById('input-code')?.value.trim();
+        if (!name) return showToast('Vul eerst je naam in.', 'warn');
+        if (!code) return showToast('Vul een kamer-code in.', 'warn');
+        joinRoom(code, name);
+      });
+      on('btn-open-rules-landing', openRulesModal);
+
+      // Lobby & Header
+      on('btn-leave-room', leaveRoom);
+      on('btn-copy-code', () => currentRoomCode && copyText(currentRoomCode));
+      on('btn-add-bot', addBot);
+      on('btn-start-game', startGame);
+      on('btn-restart-game', startGame);
+      on('btn-open-rules', openRulesModal);
+      on('btn-open-scoreboard', openScoreboardModal);
+      on('btn-toggle-sound', () => {
+        soundEnabled = !soundEnabled;
+        render();
+      });
+
+      document.querySelectorAll('[data-remove-player]').forEach(btn => {
+        btn.onclick = () => removePlayer(btn.getAttribute('data-remove-player'));
+      });
+
+      // Spel-acties
+      on('btn-armoede-play', () => submitArmoedeChoice(myId, 'play'));
+      on('btn-armoede-fold', () => submitArmoedeChoice(myId, 'fold'));
+      on('btn-knock', () => callKnock(myId));
+      on('btn-knock-call', () => respondKnock(myId, 'call'));
+      on('btn-knock-fold', () => respondKnock(myId, 'fold'));
+      on('btn-vuile-was', () => callVuileWas(myId));
+      on('btn-vw-believe', () => respondVuileWas(myId, 'believe'));
+      on('btn-vw-check', () => respondVuileWas(myId, 'check'));
+      on('btn-vw-continue', () => finishVuileWasReveal());
+      on('btn-next-round', () => nextRound());
+
+      document.querySelectorAll('[data-play-idx]').forEach(btn => {
+        btn.onclick = () => {
+          const idx = parseInt(btn.getAttribute('data-play-idx'), 10);
+          playCard(myId, idx);
+        };
+      });
+    }
+
+    // =========================================================================
+    // 10. BOOTSTRAP & AUTHENTICATIE
+    // =========================================================================
+    async function initApp() {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+      } catch (err) {
+        console.error('Auth error:', err);
+        showToast('Kon niet aanmelden. Ververs de pagina.', 'error');
+      }
+
+      onAuthStateChanged(auth, async (user) => {
+        if (!user) return;
+        authUser = user;
+        myId = user.uid;
+
+        // Probeer automatisch terug te keren als er een kamer in de URL-hash staat
+        const saved = readSessionFromHash();
+        if (saved.room && saved.name && !currentRoomCode) {
+          try {
+            const snap = await getDoc(getRoomRef(saved.room));
+            if (snap.exists() && snap.data().players.some(p => p.id === myId)) {
+              myName = saved.name;
+              joinRoomListener(saved.room);
+              return;
+            }
+          } catch (e) {}
+        }
+        render();
+      });
+    }
+
+    initApp();
+  </script>
+</body>
+</html>
